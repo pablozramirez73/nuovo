@@ -10,9 +10,10 @@ import { ImageDisplay } from './components/ImageDisplay';
 import { PixelDissolve } from './components/PixelDissolve';
 import { StatusBar } from './components/StatusBar';
 import { SelectionAnimator } from './components/SelectionAnimator';
-import type { Rect, HistoryStep, ImageDescription } from './types';
+import { FilterControls } from './components/FilterControls';
+import type { Rect, HistoryStep, ImageDescription, FilterType } from './types';
 import { AppState } from './types';
-import { cropImage } from './utils/imageUtils';
+import { cropImage, applyFilterToImage } from './utils/imageUtils';
 import { serviceEnhance } from './utils/serviceEnhance';
 import { serviceDescribeImage } from './utils/serviceDescribeImage';
 import { generateZoomGif } from './utils/gifGenerator';
@@ -49,6 +50,7 @@ const App: React.FC = () => {
   const [showBananaBanner, setShowBananaBanner] = useState<boolean>(false);
   const [hasFoundBanana, setHasFoundBanana] = useState<boolean>(false);
   const [autoZoomEnabled, setAutoZoomEnabled] = useState<boolean>(true);
+  const [activeFilter, setActiveFilter] = useState<FilterType>('none');
   
   const containerRef = useRef<HTMLDivElement>(null);
   const imageObjectURLRef = useRef<string | null>(null);
@@ -104,6 +106,7 @@ const App: React.FC = () => {
     setDisplaySelection(null);
     setShowBananaBanner(false);
     setAutoZoomEnabled(true);
+    setActiveFilter('none');
     loadInitialImage();
   }, [loadInitialImage]);
 
@@ -139,6 +142,7 @@ const App: React.FC = () => {
           setFinalEnhancementRect(null);
           setDisplaySelection(null);
           setShowBananaBanner(false);
+          setActiveFilter('none');
           setAppState(AppState.LOADED);
         };
         img.src = e.target?.result as string;
@@ -190,7 +194,8 @@ const App: React.FC = () => {
         y: (window.innerHeight - targetHeight) / 2,
     });
 
-    const pixelatedSrc = await cropImage(image, originalRect, originalRect.w, originalRect.h, true);
+    const imageToProcess = await applyFilterToImage(image, activeFilter);
+    const pixelatedSrc = await cropImage(imageToProcess, originalRect, originalRect.w, originalRect.h, true);
     
     setEnhancementJob({
       originalRect,
@@ -199,7 +204,7 @@ const App: React.FC = () => {
       screenRect,
     });
 
-  }, [image, history, historyIndex]);
+  }, [image, history, historyIndex, activeFilter]);
 
   const runEnhancementJob = useCallback(async () => {
     if (!enhancementJob || !image) return;
@@ -212,9 +217,11 @@ const App: React.FC = () => {
         
         setNewHistoryEntryData({ description, originalRect });
 
+        const imageToProcess = await applyFilterToImage(image, activeFilter);
+
         // Calculate padded rect for enhancement context
-        const sourceImageWidth = image.naturalWidth;
-        const sourceImageHeight = image.naturalHeight;
+        const sourceImageWidth = imageToProcess.naturalWidth;
+        const sourceImageHeight = imageToProcess.naturalHeight;
         const padding = 0.25; // 25% padding
 
         const paddedX = originalRect.x - originalRect.w * padding;
@@ -238,7 +245,7 @@ const App: React.FC = () => {
         const aspect = paddedRect.h / paddedRect.w;
         const targetWidth = 512 * (1.+padding);
         const targetHeight = Math.round(targetWidth * aspect);
-        const croppedForEnhancement = await cropImage(image, paddedRect, targetWidth, targetHeight, false);
+        const croppedForEnhancement = await cropImage(imageToProcess, paddedRect, targetWidth, targetHeight, false);
 
         const { imageSrc: enhancedPaddedSrc, foundTheBanana } = await serviceEnhance(croppedForEnhancement, [...descriptionHistory.map(d=>d.prompt), description.prompt], hasFoundBanana);
         
@@ -276,14 +283,15 @@ const App: React.FC = () => {
 
     } catch (error) {
         console.error("Enhancement process failed:", error);
-        const fallbackSrc = await cropImage(image, originalRect, originalRect.w * 2, originalRect.h * 2, false);
+        const imageToProcess = await applyFilterToImage(image, activeFilter);
+        const fallbackSrc = await cropImage(imageToProcess, originalRect, originalRect.w * 2, originalRect.h * 2, false);
         setPixelatedImageSrc(pixelatedSrc);
         setEnhancedImageSrc(fallbackSrc);
         setAppState(AppState.ENHANCED);
     } finally {
         setEnhancementJob(null);
     }
-  }, [enhancementJob, image, history, historyIndex, hasFoundBanana]);
+  }, [enhancementJob, image, history, historyIndex, hasFoundBanana, activeFilter]);
   
   const getScreenRectForOriginalRect = useCallback((originalRect: Rect): Rect => {
     if (!image || !containerRef.current) return { x: 0, y: 0, w: 0, h: 0 };
@@ -318,23 +326,24 @@ const App: React.FC = () => {
     if (!currentImage) return;
     setAppState(AppState.ANALYZING_FOR_ZOOM);
     try {
-        const imageDataUrl = currentImage.src;
+        const imageToProcess = await applyFilterToImage(currentImage, activeFilter);
+        const imageDataUrl = imageToProcess.src;
         const detailedAreaRect = await serviceFindMostDetailedArea(imageDataUrl);
 
         // Clamp values to be within image bounds
         detailedAreaRect.x = Math.max(0, detailedAreaRect.x);
         detailedAreaRect.y = Math.max(0, detailedAreaRect.y);
-        detailedAreaRect.w = Math.min(detailedAreaRect.w, currentImage.naturalWidth - detailedAreaRect.x);
-        detailedAreaRect.h = Math.min(detailedAreaRect.h, currentImage.naturalHeight - detailedAreaRect.y);
+        detailedAreaRect.w = Math.min(detailedAreaRect.w, imageToProcess.naturalWidth - detailedAreaRect.x);
+        detailedAreaRect.h = Math.min(detailedAreaRect.h, imageToProcess.naturalHeight - detailedAreaRect.y);
 
         const screenRect = getScreenRectForOriginalRect(detailedAreaRect);
 
         const canvas = document.createElement('canvas');
-        canvas.width = currentImage.naturalWidth;
-        canvas.height = currentImage.naturalHeight;
+        canvas.width = imageToProcess.naturalWidth;
+        canvas.height = imageToProcess.naturalHeight;
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error("Canvas context not available");
-        ctx.drawImage(currentImage, 0, 0);
+        ctx.drawImage(imageToProcess, 0, 0);
         ctx.strokeStyle = '#39FF14';
         ctx.lineWidth = 8;
         ctx.strokeRect(detailedAreaRect.x, detailedAreaRect.y, detailedAreaRect.w, detailedAreaRect.h);
@@ -350,7 +359,7 @@ const App: React.FC = () => {
         setAppState(AppState.LOADED); // Revert state on failure
         setAutoZoomEnabled(false); // Disable to prevent loops
     }
-  }, [getScreenRectForOriginalRect, handleSelection]);
+  }, [getScreenRectForOriginalRect, handleSelection, activeFilter]);
 
   const handleEnhancementComplete = useCallback(() => {
     if (enhancedImageSrc && newHistoryEntryData) {
@@ -450,13 +459,14 @@ const App: React.FC = () => {
     sourceImage.crossOrigin = "anonymous";
     sourceImage.onload = async () => {
       try {
+        const imageToProcess = await applyFilterToImage(sourceImage, activeFilter);
         const descriptionHistory = history.slice(0, historyIndex).map(h => h.description).filter((d): d is ImageDescription => d !== null);
         
-        const croppedForDescription = await cropImage(sourceImage, originalRect, originalRect.w, originalRect.h, false);
+        const croppedForDescription = await cropImage(imageToProcess, originalRect, originalRect.w, originalRect.h, false);
         const description = await serviceDescribeImage(croppedForDescription, descriptionHistory);
         
-        const sourceImageWidth = sourceImage.naturalWidth;
-        const sourceImageHeight = sourceImage.naturalHeight;
+        const sourceImageWidth = imageToProcess.naturalWidth;
+        const sourceImageHeight = imageToProcess.naturalHeight;
         const padding = 0.5;
 
         const paddedX = originalRect.x - originalRect.w * padding;
@@ -479,7 +489,7 @@ const App: React.FC = () => {
         const aspect = paddedRect.h / paddedRect.w;
         const targetWidth = 512;
         const targetHeight = Math.round(targetWidth * aspect);
-        const croppedForEnhancement = await cropImage(sourceImage, paddedRect, targetWidth, targetHeight, false);
+        const croppedForEnhancement = await cropImage(imageToProcess, paddedRect, targetWidth, targetHeight, false);
         
         const { imageSrc: enhancedPaddedSrc, foundTheBanana } = await serviceEnhance(croppedForEnhancement, [...descriptionHistory.map(d=>d.prompt), description.prompt], hasFoundBanana);
 
@@ -532,7 +542,7 @@ const App: React.FC = () => {
       }
     };
     sourceImage.src = previousStep.imageSrc;
-  }, [history, historyIndex, appState, isGeneratingGif, hasFoundBanana]);
+  }, [history, historyIndex, appState, isGeneratingGif, hasFoundBanana, activeFilter]);
 
   const handleExportGif = useCallback(async () => {
     if (historyIndex < 1) return;
@@ -560,6 +570,7 @@ const App: React.FC = () => {
   }
   
   const isActionDisabled = appState === AppState.ENHANCING || appState === AppState.ANALYZING_FOR_ZOOM || isGeneratingGif;
+  const filterCss = activeFilter === 'none' ? 'none' : `${activeFilter}(1)`;
 
   return (
     <div 
@@ -591,6 +602,7 @@ const App: React.FC = () => {
             historicalSelection={displaySelection}
             useFixedSelectionBox={useFixedSelectionBox}
             fixedSelectionSizePercentage={fixedSelectionSizePercentage}
+            filterCss={filterCss}
           />
         )}
       </div>
@@ -612,6 +624,7 @@ const App: React.FC = () => {
             left: `${finalEnhancementRect.x}px`,
             width: `${finalEnhancementRect.w}px`,
             height: `${finalEnhancementRect.h}px`,
+            filter: filterCss,
           }}
         >
           <PixelDissolve
@@ -657,6 +670,11 @@ const App: React.FC = () => {
           >
             {isGeneratingGif ? 'Generating...' : 'Export GIF'}
           </button>
+          <FilterControls 
+            activeFilter={activeFilter}
+            onFilterChange={setActiveFilter}
+            disabled={isActionDisabled}
+          />
           <div className="flex items-center gap-1 border-l border-green-500/30 pl-2">
             <label htmlFor="auto-zoom-toggle" className="text-xs text-green-400 cursor-pointer select-none">Auto-Zoom</label>
             <button

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
+export type FilterType = 'none' | 'grayscale' | 'sepia' | 'invert';
 
 export enum AppState {
   IDLE = 'IDLE',

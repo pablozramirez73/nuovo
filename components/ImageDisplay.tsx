@@ -13,9 +13,10 @@ interface ImageDisplayProps {
   historicalSelection?: Rect | null;
   useFixedSelectionBox: boolean;
   fixedSelectionSizePercentage: number;
+  filterCss: string;
 }
 
-export const ImageDisplay: React.FC<ImageDisplayProps> = ({ imageSrc, onSelect, isEnhancing, historicalSelection, useFixedSelectionBox, fixedSelectionSizePercentage }) => {
+export const ImageDisplay: React.FC<ImageDisplayProps> = ({ imageSrc, onSelect, isEnhancing, historicalSelection, useFixedSelectionBox, fixedSelectionSizePercentage, filterCss }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [selection, setSelection] = useState<Rect | null>(null);
@@ -260,7 +261,8 @@ export const ImageDisplay: React.FC<ImageDisplayProps> = ({ imageSrc, onSelect, 
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      className={`max-w-full max-h-full w-full h-full transition-[filter] duration-700 ${isEnhancing ? 'filter brightness-50 cursor-wait' : 'filter brightness-100 ' + (useFixedSelectionBox ? 'cursor-zoom-in' : 'cursor-crosshair')}`}
+      className={`max-w-full max-h-full w-full h-full transition-[filter] duration-700 ${isEnhancing ? 'filter brightness-50 cursor-wait' : 'brightness-100 ' + (useFixedSelectionBox ? 'cursor-zoom-in' : 'cursor-crosshair')}`}
+      style={{ filter: filterCss }}
     />
   );
 };
